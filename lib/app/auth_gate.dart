@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/navigation/navigator_key.dart';
 import '../core/widgets/splash_screen.dart';
 import '../features/auth/data/models/role.dart';
 import '../features/auth/data/models/signup_intent.dart';
@@ -28,6 +29,7 @@ class _AuthGateState extends State<AuthGate> {
   static const _minSplashDuration = Duration(seconds: 3);
 
   bool _minSplashElapsed = false;
+  AuthStatus? _lastStatus;
 
   @override
   void initState() {
@@ -42,6 +44,15 @@ class _AuthGateState extends State<AuthGate> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final status = auth.status;
+
+    // Signed out while a sub-screen (chat, profile, delete-account...) is open on top of this gate: that
+    // screen would stay visible over the login picker, so drop everything above the gate.
+    if (_lastStatus == AuthStatus.authenticated && status == AuthStatus.unauthenticated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+      });
+    }
+    _lastStatus = status;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 600),

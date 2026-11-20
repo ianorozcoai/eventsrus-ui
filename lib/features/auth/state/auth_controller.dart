@@ -24,16 +24,37 @@ class AuthController extends ChangeNotifier {
   final SecureTokenStorage _storage;
   final DeviceTokenApi _deviceTokenApi;
 
+  // The three platform-specific clean-up steps of [logout]. Injectable so a test can make them fail or hang;
+  // the real app uses the defaults below.
+  final Future<void> Function() _unregisterPush;
+  final Future<void> Function() _signOutGoogle;
+  final Future<void> Function() _signOutBilling;
+
+  /// How long each clean-up step of [logout] may take before it is abandoned.
+  static const logoutStepTimeout = Duration(seconds: 5);
+
   AuthController({
     required AuthApi authApi,
     required SecureTokenStorage storage,
     required DeviceTokenApi deviceTokenApi,
+    Future<void> Function()? unregisterPush,
+    Future<void> Function()? signOutGoogle,
+    Future<void> Function()? signOutBilling,
     // ignore: prefer_initializing_formals
   }) : _authApi = authApi,
        // ignore: prefer_initializing_formals
        _storage = storage,
        // ignore: prefer_initializing_formals
-       _deviceTokenApi = deviceTokenApi;
+       _deviceTokenApi = deviceTokenApi,
+       _unregisterPush = unregisterPush ?? (() => PushNotificationService.instance.unregisterDevice()),
+       _signOutGoogle = signOutGoogle ?? (() => GoogleAuthGateway.instance.signOut()),
+       _signOutBilling = signOutBilling ??
+           (() async {
+             // Detach RevenueCat from this account so the next person on the phone starts clean.
+             if (platformUsesStoreBilling()) {
+               await RevenueCatPlayBillingGateway.instance.logOut();
+             }
+           });
 
   AuthStatus status = AuthStatus.unknown;
   String? token;
@@ -174,31 +195,43 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  @visibleForTesting
+  void restoreForTest({required String refreshToken}) => _refreshToken = refreshToken;
+
+  /// Runs one logout clean-up step without ever letting it block or break the logout: a push-token lookup that
+  /// throws (no APNs/FCM token, offline, no Google Play services) or hangs must not leave the user signed in.
+  Future<void> _bestEffort(String name, Future<void> Function() step) async {
+    try {
+      await step().timeout(logoutStepTimeout);
+    } catch (e) {
+      debugPrint('AuthController.logout: "$name" failed or timed out, continuing. ($e)');
+    }
+  }
+
   Future<void> logout() async {
-    await PushNotificationService.instance.unregisterDevice();
     final refreshToken = _refreshToken;
-    if (refreshToken != null) {
-      // Best-effort - a failed revoke (offline, server hiccup) shouldn't
-      // block the user from logging out locally.
-      try {
-        await _authApi.logout(refreshToken);
-      } catch (_) {}
+    try {
+      // Every step below is best-effort: whatever happens, the local session is cleared at the end.
+      await _bestEffort('unregister push', _unregisterPush);
+      if (refreshToken != null) {
+        // A failed revoke (offline, server hiccup) shouldn't block the user from logging out locally.
+        await _bestEffort('revoke refresh token', () => _authApi.logout(refreshToken));
+      }
+      await _bestEffort('clear stored session', _storage.clear);
+      await _bestEffort('Google sign-out', _signOutGoogle);
+      await _bestEffort('billing sign-out', _signOutBilling);
+    } finally {
+      token = null;
+      _refreshToken = null;
+      role = null;
+      signupIntent = null;
+      firstName = null;
+      email = null;
+      plan = null;
+      planExpiresAt = null;
+      isLoading = false;
+      status = AuthStatus.unauthenticated;
+      notifyListeners();
     }
-    await _storage.clear();
-    await GoogleAuthGateway.instance.signOut();
-    // Detach RevenueCat from this account so the next person on the phone starts clean.
-    if (platformUsesStoreBilling()) {
-      await RevenueCatPlayBillingGateway.instance.logOut();
-    }
-    token = null;
-    _refreshToken = null;
-    role = null;
-    signupIntent = null;
-    firstName = null;
-    email = null;
-    plan = null;
-    planExpiresAt = null;
-    status = AuthStatus.unauthenticated;
-    notifyListeners();
   }
 }
