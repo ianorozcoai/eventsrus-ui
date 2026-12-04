@@ -92,9 +92,20 @@ class AuthController extends ChangeNotifier {
     try {
       final response = await _authApi.refresh(session.refreshToken);
       await applyAuthResponse(response);
-    } on ApiException {
-      // Refresh token itself is unknown/revoked/past its own ~30-day
-      // expiry - a real re-login is unavoidable here.
+    } on ApiException catch (e) {
+      // Only a server that actually REJECTED the refresh token (unknown /
+      // revoked / logged out elsewhere) means the session is truly over.
+      // No network, a timeout or a 5xx must never sign the user out: stay
+      // signed in on the stored session and let ApiClient's 401 interceptor
+      // refresh silently on the first real request. Users stay signed in
+      // until they tap Log out, like Facebook/Messenger/Grab.
+      final rejected = e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403;
+      if (!rejected) {
+        _applyStoredSession(session);
+        status = AuthStatus.authenticated;
+        notifyListeners();
+        return;
+      }
       await _storage.clear();
       status = AuthStatus.unauthenticated;
       notifyListeners();
