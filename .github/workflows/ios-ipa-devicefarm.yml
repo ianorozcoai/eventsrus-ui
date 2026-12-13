@@ -22,7 +22,7 @@ env:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -62,10 +62,10 @@ jobs:
           flutter-version: 3.44.9
           cache: true
 
-      - name: Select the newest Xcode 26
+      - name: Select the newest Xcode 27
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$X" ]; then echo "::error::No Xcode 26 on this runner"; ls /Applications | grep -i xcode; exit 1; fi
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "::error::No Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; fi
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
 
@@ -134,7 +134,7 @@ jobs:
           echo "PROFILE_NAME=$PNAME" >> "$GITHUB_ENV"
           security find-identity -v -p codesigning "$KC"
 
-      - name: Archive (unsigned, Xcode 26)
+      - name: Archive (unsigned, Xcode 27)
         working-directory: ios
         run: |
           xcodebuild archive \

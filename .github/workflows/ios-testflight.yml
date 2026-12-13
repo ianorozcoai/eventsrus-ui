@@ -5,7 +5,7 @@ name: iOS TestFlight (signed, manual)
 #
 # Same recipe that worked for NailSwipe and GlamSwipe (see
 # C:\ian-projects\NailSwipe\cto\codebase\APPLE-SETUP-PROMPT.md):
-#   - Xcode 26 on a macos-15 runner (Apple requires the iOS 26 SDK).
+#   - Xcode 27 on the xcode-27 runner (Apple requires the iOS 27 SDK from April 2027).
 #   - The archive is UNSIGNED (no registered test devices, so no development profile exists).
 #   - The export step signs with our own Apple Distribution certificate and App Store profile
 #     (manual signing) and uploads to App Store Connect with the API key.
@@ -48,7 +48,7 @@ env:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -99,12 +99,12 @@ jobs:
           flutter-version: 3.44.9
           cache: true
 
-      # Apple requires the iOS 26 SDK (Xcode 26+) for App Store Connect uploads.
-      - name: Select the newest Xcode 26
+      # Apple requires the iOS 27 SDK (Xcode 27+) from April 2027 for App Store Connect uploads.
+      - name: Select the newest Xcode 27
         if: steps.check.outputs.ready == 'true'
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$X" ]; then echo "::error::No Xcode 26 on this runner"; ls /Applications | grep -i xcode; exit 1; fi
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "::error::No Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; fi
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
 
@@ -189,7 +189,7 @@ jobs:
 
       # No registered test devices, so Xcode cannot make a DEVELOPMENT profile at archive
       # time. Archive unsigned; the export step below signs with our own certificate.
-      - name: Archive (unsigned, Xcode 26)
+      - name: Archive (unsigned, Xcode 27)
         if: steps.check.outputs.ready == 'true'
         working-directory: ios
         run: |
